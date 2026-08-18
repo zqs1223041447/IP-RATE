@@ -1,0 +1,23 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Minimal deps for proxy-server (no cloudflare-warp - that lives in warp-rotator)
+RUN apt-get update && apt-get install -y \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Python dependencies
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy server code, rotator helper, and dashboard template
+COPY server.py .
+COPY rate_limits.py .
+COPY rotator.py .
+COPY affinity_state.py .
+COPY templates/ ./templates/
+
+EXPOSE 8000
+
+CMD ["python", "server.py"]

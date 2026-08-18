@@ -1,0 +1,82 @@
+services:
+  proxy-server:
+    build:
+      context: .
+      dockerfile: Dockerfile.proxy
+    container_name: opencode_proxy_server
+    # Shares the WARP network namespace. This makes the proxy's own outbound
+    # requests use the same egress path that the rotator verifies.
+    network_mode: "service:warp-rotator"
+    depends_on:
+      warp-rotator:
+        condition: service_healthy
+    volumes:
+      - ./data:/app/data
+      - ./proxies.txt:/app/data/proxies.txt
+    restart: unless-stopped
+    environment:
+      - OPENCODE_ZEN_PORT=8000
+      - OPENCODE_ZEN_HOST=0.0.0.0
+      - OPENCODE_ZEN_TARGET_BASE=https://opencode.ai/zen/v1
+      - PROXY_LIST_FILE=/app/data/proxies.txt
+      - WARP_ROTATOR_URL=http://127.0.0.1:8001
+      - CORS_ALLOW_ORIGINS=${CORS_ALLOW_ORIGINS:-http://127.0.0.1:8000,http://localhost:8000}
+      - LOG_LEVEL=DEBUG
+      # Paid rotating residential proxy — the ONLY egress (airport pool removed).
+      # Tagged "residential" automatically by server.py.
+      # socks5h:// (CURLPROXY_SOCKS5_HOSTNAME) is REQUIRED so the destination
+      # hostname is forwarded to Webshare (proxy-side DNS) instead of resolving
+      # on the client. server.py/rotator.py also normalize socks5:// -> socks5h://.
+      # Credential should be moved to a .env file (RESIDENTIAL_PROXY_URL) in
+      # production; the inline default keeps the existing stack working.
+      - PROXY_LIST=${RESIDENTIAL_PROXY_URL:-socks5h://mvleuxygresidential-rotate:pzijjmavqbgb1@ap-northeast-1.proxy.socks5.webshare.io:1080}
+      # Smart residential mode: use residential for new conversations & subagents
+      # to break through IP blacklists, then switch to direct to save bandwidth.
+      - RESIDENTIAL_FOR_NEW_CONVERSATION=true
+      - RESIDENTIAL_FOR_SUBAGENT=true
+      # Affinity-recovery content rewrite strategy (Section 11/12). The legacy
+      # FORGE_NEW_ON_429/forge endpoints are superseded by the recovery engine.
+      - AFFINITY_REWRITE_STRATEGY=compress_context
+      # Remote proxy needs a more forgiving probe timeout than local xray nodes.
+      - PROBE_TIMEOUT=15
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  warp-rotator:
+    build:
+      context: .
+      dockerfile: Dockerfile.warp
+    container_name: opencode_warp_rotator
+    ports:
+      - "8000:8000"
+    privileged: true
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    restart: unless-stopped
+    environment:
+      - WARP_CHECK_ENDPOINT=https://opencode.ai
+      - WARP_CHECK_INTERVAL=15
+      - WARP_ROTATION_INTERVAL=300
+      - METRICS_DB_PATH=/app/data/metrics.db
+      - PROXY_LIST_FILE=/app/data/proxies.txt
+      - PROXY_LIST=${PROXY_LIST:-}
+      # Airport SS-node pool (container-side xray multi-node pool).
+      - AIRPORT_SUB_URL=${AIRPORT_SUB_URL:-https://hetcb.no-mad-sub.one/link/yg6fEqgjKbLDClqw?sub=2}
+      - AIRPORT_MAX_NODES=${AIRPORT_MAX_NODES:-20}
+      - AIRPORT_BASE_PORT=${AIRPORT_BASE_PORT:-10880}
+      - AIRPORT_REFRESH_INTERVAL=${AIRPORT_REFRESH_INTERVAL:-21600}
+    volumes:
+      - ./data:/app/data
+      - ./proxies.txt:/app/data/proxies.txt
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s

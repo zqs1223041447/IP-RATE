@@ -1,0 +1,1105 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-slate-50/50">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OpenCode IP Rotator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="h-full text-slate-900 font-sans antialiased selection:bg-slate-900 selection:text-white">
+    <header class="bg-white/80 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-50">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="w-7 h-7 bg-slate-900 text-white rounded-md flex items-center justify-center font-semibold text-xs tracking-wider">OP</div>
+                <div class="flex items-center space-x-2">
+                    <span class="font-semibold text-sm tracking-tight text-slate-900">opencode-ip-rotator</span>
+                    <span class="text-[10px] bg-slate-100 text-slate-600 font-mono font-medium px-2 py-0.5 rounded border border-slate-200">v3.0</span>
+                </div>
+            </div>
+            <div class="flex items-center space-x-3">
+                <div class="flex items-center space-x-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200/60 text-xs px-2.5 py-1 rounded-full font-medium">
+                    <span class="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"></span>
+                    <span class="text-[11px]">运行中</span>
+                </div>
+                <button id="rotate-btn" onclick="rotateNow()" class="inline-flex items-center justify-center bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium h-8 px-3 rounded-md transition-all shadow-sm active:scale-95">轮换 IP</button>
+                <button id="next-node-btn" onclick="advanceNode()" class="inline-flex items-center justify-center bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium h-8 px-3 rounded-md transition-all shadow-sm border border-slate-200 active:scale-95">下一节点</button>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div class="bg-white border border-slate-200/80 rounded-xl p-4 shadow-sm space-y-1">
+                <p class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">直连出口 IP（大部分流量）</p>
+                <div class="flex items-center space-x-2">
+                    <span id="flag" class="text-base">&#x1F310;</span>
+                    <span id="ip" class="text-base font-bold font-mono text-slate-900 tracking-tight">加载中...</span>
+                </div>
+                <p id="location" class="text-xs text-slate-500 font-medium truncate pt-0.5">正在检测位置...</p>
+                <p class="text-[10px] text-slate-400 font-sans pt-1">继续会话/普通请求的出口</p>
+            </div>
+            <div class="bg-white border border-slate-200/80 rounded-xl p-4 shadow-sm space-y-1">
+                <p class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">住宅代理出口 IP（新会话开门）</p>
+                <div class="flex items-center space-x-2">
+                    <span id="res-flag" class="text-base">&#x1F310;</span>
+                    <span id="res-ip" class="text-base font-bold font-mono text-slate-900 tracking-tight">—</span>
+                </div>
+                <p id="res-location" class="text-xs text-slate-500 font-medium truncate pt-0.5">—</p>
+                <p class="text-[10px] text-slate-400 font-sans pt-1">新会话/子代理首次请求的出口（每次换新 IP）</p>
+            </div>
+            <div class="bg-white border border-slate-200/80 rounded-xl p-4 shadow-sm space-y-1">
+                <p class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">总请求数</p>
+                <p id="requests" class="text-xl font-bold font-mono text-slate-900">0</p>
+                <p class="text-xs text-slate-400">经代理转发的 AI 请求</p>
+            </div>
+            <div class="bg-white border border-slate-200/80 rounded-xl p-4 shadow-sm space-y-1">
+                <p class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">出口切换 / 429 限流</p>
+                <div class="flex items-baseline space-x-1.5 font-mono">
+                    <span id="rotations" class="text-xl font-bold text-slate-900">0</span>
+                    <span class="text-slate-300 text-sm">/</span>
+                    <span id="ratelimits" class="text-base font-semibold text-amber-600">0</span>
+                </div>
+                <p class="text-xs text-slate-400" title="左侧：实际出口切换次数；右侧：遇到的上游 429 限流次数">切换出口次数 / 遭遇限流次数</p>
+            </div>
+            <div class="bg-emerald-50/40 border border-emerald-200/60 rounded-xl p-4 shadow-sm space-y-1">
+                <p class="text-[11px] font-medium text-emerald-700 uppercase tracking-wider">预估节省成本</p>
+                <p id="total-saved" class="text-xl font-bold font-mono text-emerald-600">$0.0000</p>
+                <p class="text-xs text-emerald-600/80">按 OpenCode 官方价格折算</p>
+            </div>
+        </div>
+
+        <div class="bg-white border border-slate-200/80 rounded-xl shadow-sm">
+            <div class="px-5 py-3.5 border-b border-slate-100 bg-slate-50/50">
+                <h2 class="text-xs font-semibold text-slate-900 uppercase tracking-wider">出口控制（Egress Control）</h2>
+            </div>
+            <div class="p-5 flex items-center justify-between gap-4">
+                <div class="space-y-2">
+                    <p class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">出口模式</p>
+                    <div class="inline-flex items-center bg-slate-100 rounded-lg p-0.5">
+                        <button onclick="setEgressMode('auto')" data-mode="auto" class="egress-btn px-3 py-1.5 text-[11px] font-medium rounded-md transition-all text-slate-500 hover:text-slate-700">自动</button>
+                        <button onclick="setEgressMode('xray')" data-mode="xray" class="egress-btn px-3 py-1.5 text-[11px] font-medium rounded-md transition-all text-slate-500 hover:text-slate-700">仅机场</button>
+                        <button onclick="setEgressMode('residential')" data-mode="residential" class="egress-btn px-3 py-1.5 text-[11px] font-medium rounded-md transition-all text-slate-500 hover:text-slate-700">住宅代理</button>
+                    </div>
+                    <p class="text-xs text-slate-500">ℹ️ <b>住宅代理</b>：全部流量走付费住宅代理（当前唯一出口）。<b>自动</b>：新会话/子代理走住宅换新 IP，其余直连。当前机场节点池已停用，"仅机场"暂不可用。</p>
+                </div>
+                <div class="flex flex-col items-end gap-2">
+                    <div class="flex items-center gap-2">
+                        <button id="res-rotate-btn" onclick="residentialRotate()" class="inline-flex items-center justify-center bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium h-8 px-3 rounded-md transition-all shadow-sm active:scale-95" title="通过住宅代理发一次请求，自动获得一个新 IP（Rotating 模式每连接换 IP）">住宅代理换 IP</button>
+                        <button id="advance-node-btn" onclick="advanceNode()" class="inline-flex items-center justify-center bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium h-8 px-3 rounded-md transition-all shadow-sm active:scale-95">下一节点</button>
+                    </div>
+                    <p id="res-rotate-result" class="text-xs text-slate-400 font-sans">—</p>
+                    <p id="egress-status" class="text-xs text-slate-400 font-sans">模式: 自动 · 0 次轮换</p>
+                </div>
+            </div>
+            <div class="border-t border-slate-100 px-5 py-4">
+                <div class="flex items-center justify-between gap-4">
+                    <div class="space-y-1">
+                        <p class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">静态节点模式</p>
+                        <div class="flex items-center gap-2 mt-1">
+                            <button id="static-mode-off-btn" onclick="toggleStaticMode(false)" class="px-3 py-1.5 text-[11px] font-medium rounded-md transition-all border">关闭（正常轮转）</button>
+                            <button id="static-mode-on-btn" onclick="toggleStaticMode(true)" class="px-3 py-1.5 text-[11px] font-medium rounded-md transition-all border">启用（锁定当前节点）</button>
+                        </div>
+                        <p class="text-xs text-slate-500 mt-1">ℹ️ 启用后全程使用当前 pinned 节点，不自动切换。适用于机场节点频繁断连时。需先 Pin 一个节点。</p>
+                    </div>
+                    <div class="flex flex-col items-end gap-1">
+                        <span id="static-mode-badge" class="text-[10px] font-mono font-medium px-2 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-500">已关闭</span>
+                        <span id="warp-quality" class="text-[10px] text-slate-400 font-sans">—</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="bg-white border border-slate-200/80 rounded-xl shadow-sm overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-100 bg-slate-50/50">
+                <h2 class="text-xs font-semibold text-slate-900 uppercase tracking-wider">限流冷却（Rate Limit Cooldown）</h2>
+            </div>
+            <div class="p-5 space-y-3">
+                <div class="flex items-center justify-between">
+                    <div class="space-y-0.5">
+                        <p class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">状态</p>
+                        <div class="flex items-center gap-2">
+                            <span id="rl-status-off" class="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-600">
+                                <span class="w-2 h-2 bg-emerald-500 rounded-full"></span> 无限流
+                            </span>
+                            <span id="rl-status-on" class="hidden inline-flex items-center gap-1.5 text-sm font-medium text-rose-600">
+                                <span class="w-2 h-2 bg-rose-500 rounded-full animate-pulse"></span> 冷却中
+                            </span>
+                        </div>
+                    </div>
+                    <button id="rl-clear-btn" onclick="clearRateLimitCooldown()" disabled class="inline-flex items-center justify-center bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium h-8 px-3 rounded-md transition-all shadow-sm active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-slate-900">手动清除冷却</button>
+                </div>
+                <div id="rl-detail" class="hidden space-y-2 pt-2 border-t border-slate-100">
+                    <div class="flex items-center gap-6">
+                        <div>
+                            <p class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">原因</p>
+                            <p id="rl-reason" class="text-sm font-medium text-slate-700 mt-0.5">&mdash;</p>
+                        </div>
+                        <div>
+                            <p class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">剩余</p>
+                            <p id="rl-countdown" class="font-mono text-lg font-bold text-rose-600 mt-0.5">&mdash;</p>
+                        </div>
+                    </div>
+                    <p class="text-xs text-slate-500">ℹ️ Quota 429 自动标记 8h 冷却。充值后可手动清除。不再自动恢复旧会话，新建会话即可。</p>
+                </div>
+                <div id="rl-idle" class="pt-2 border-t border-slate-100">
+                    <p class="text-xs text-slate-500">ℹ️ Quota 429 自动标记 8h 冷却。充值后可手动清除。不再自动恢复旧会话，新建会话即可。</p>
+                </div>
+                <div class="pt-3 border-t border-slate-100 space-y-3">
+                    <p class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">429 恢复策略 <span class="text-rose-400 normal-case">（实验性）</span></p>
+                    <div class="flex items-center gap-2.5">
+                        <input type="checkbox" id="forge-429-enable" class="h-4 w-4 text-blue-600 bg-white border-slate-300 rounded focus:ring-blue-500 cursor-pointer">
+                        <label for="forge-429-enable" class="text-sm font-medium text-slate-700 cursor-pointer select-none">启用 429 自动伪装新会话</label>
+                    </div>
+                    <div id="forge-strategy-options" class="space-y-2 pl-6 opacity-50 pointer-events-none transition-opacity">
+                        <div class="space-y-2">
+                            <label class="flex items-start gap-2.5 cursor-pointer group">
+                                <input type="radio" name="forge-strategy" value="drop_history" checked class="h-4 w-4 text-blue-600 bg-white border-slate-300 focus:ring-blue-500 mt-0.5 cursor-pointer">
+                                <div>
+                                    <span class="text-sm font-medium text-slate-700 group-hover:text-slate-900">丢弃历史</span>
+                                    <p class="text-xs text-slate-500 mt-0.5">只保留最后一条消息，最安全</p>
+                                </div>
+                            </label>
+                            <label class="flex items-start gap-2.5 cursor-pointer group">
+                                <input type="radio" name="forge-strategy" value="compress_context" class="h-4 w-4 text-blue-600 bg-white border-slate-300 focus:ring-blue-500 mt-0.5 cursor-pointer">
+                                <div>
+                                    <span class="text-sm font-medium text-slate-700 group-hover:text-slate-900">压缩上下文</span>
+                                    <p class="text-xs text-slate-500 mt-0.5">历史压缩为 system prompt，保留语义</p>
+                                </div>
+                            </label>
+                        </div>
+                        <button onclick="applyForgeStrategy()" class="inline-flex items-center justify-center bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium h-8 px-4 rounded-md transition-all shadow-sm active:scale-95 mt-1">应用策略</button>
+                    </div>
+                    <p class="text-xs text-slate-500">ℹ️ 会话被限流后，下次"继续"时自动换 IP 并伪装为新会话。丢弃历史：丢上下文但最安全 | 压缩上下文：保语义但可能被识别</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Conversation Sessions -->
+        <div class="bg-white border border-slate-200/80 rounded-xl shadow-sm overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
+                <div class="flex items-center gap-3">
+                    <h2 class="text-xs font-semibold text-slate-900 uppercase tracking-wider">会话统计（Conversation Sessions）</h2>
+                    <span id="conv-count-badge" class="bg-white text-slate-600 text-[11px] font-mono font-medium px-2 py-0.5 rounded border border-slate-200">0 个会话</span>
+                </div>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-slate-50/60 text-slate-400 font-medium uppercase border-b border-slate-100 text-[10px] tracking-wider">
+                        <tr>
+                            <th class="px-5 py-2.5">会话名称</th>
+                            <th class="px-5 py-2.5">首次 IP</th>
+                            <th class="px-5 py-2.5 text-center" title="该会话使用过的不同出口 IP 数量（含首次 IP）">IP 数<span class="text-slate-300">ⓘ</span></th>
+                            <th class="px-5 py-2.5 text-right">Tokens</th>
+                            <th class="px-5 py-2.5 text-center">状态</th>
+                            <th class="px-5 py-2.5 text-right">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="conv-table-body" class="divide-y divide-slate-100 font-sans text-slate-700">
+                        <tr><td colspan="6" class="px-5 py-6 text-center text-slate-400 italic text-xs">暂无会话记录</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="px-5 py-2.5 border-t border-slate-100 bg-slate-50/40">
+                <p class="text-xs text-slate-500">ℹ️ 每个会话的 IP 使用历史与 token 消耗。<b>首次 IP</b> = 该会话第一条消息实际出口 IP；<b>IP 数</b> = 会话期间使用过的不同出口 IP 数量；点<b>详情</b>可看完整 IP 列表与请求次数。</p>
+            </div>
+        </div>
+
+        <!-- Proxy Pool -->
+        <div class="bg-white border border-slate-200/80 rounded-xl shadow-sm overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-100 bg-slate-50/50 flex items-center gap-3">
+                <h2 class="text-xs font-semibold text-slate-900 uppercase tracking-wider">代理池（Proxy Pool）</h2>
+                <span id="proxy-pool-badge" class="bg-white text-slate-600 text-[11px] font-mono font-medium px-2 py-0.5 rounded border border-slate-200">0 个已配置</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-slate-50/60 text-slate-400 font-medium uppercase border-b border-slate-100 text-[10px] tracking-wider">
+                        <tr>
+                            <th class="px-5 py-2.5">#</th>
+                            <th class="px-5 py-2.5">代理</th>
+                            <th class="px-5 py-2.5">类型</th>
+                            <th class="px-5 py-2.5">IP</th>
+                            <th class="px-5 py-2.5">分数</th>
+                            <th class="px-5 py-2.5 text-right">状态</th>
+                            <th class="px-5 py-2.5 w-24"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="proxy-pool-body" class="divide-y divide-slate-100 font-mono text-slate-700">
+                        <tr><td colspan="7" class="px-5 py-6 text-center text-slate-400 italic font-sans text-xs">未配置代理</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div id="test-results-panel" class="border-t border-slate-100">
+                <div class="px-5 py-3 bg-slate-50/30">
+                    <p class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5">测试结果</p>
+                    <div id="test-results-body" class="text-xs text-slate-400 italic font-sans">暂无测试结果</div>
+                </div>
+            </div>
+            <div class="px-5 py-2.5 border-t border-slate-100 bg-slate-50/40 space-y-2">
+                <div class="flex items-center justify-between text-xs text-slate-500 font-sans">
+                    <span id="proxy-pool-info">轮换间隔: --s</span>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <button id="test-all-btn" onclick="testAllProxies()" class="inline-flex items-center justify-center bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-medium h-7 px-2.5 rounded-md transition-all border border-slate-200 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">测试连通性</button>
+                    <button id="re-probe-btn" onclick="reProbeProxies()" class="inline-flex items-center justify-center bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-medium h-7 px-2.5 rounded-md transition-all border border-slate-200 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed">重新测分</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Direct Affinity -->
+        <div class="bg-white border border-slate-200/80 rounded-xl shadow-sm overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-100 bg-slate-50/50 flex items-center gap-3">
+                <h2 class="text-xs font-semibold text-slate-900 uppercase tracking-wider">Direct 亲和状态</h2>
+                <span id="affinity-badge" class="bg-white text-slate-600 text-[11px] font-mono font-medium px-2 py-0.5 rounded border border-slate-200">—</span>
+            </div>
+            <div class="px-5 py-3.5 space-y-1.5">
+                <div class="flex items-center justify-between text-xs font-sans"><span class="text-slate-500">当前公网 IP</span><span id="affinity-public-ip" class="font-mono text-slate-800">—</span></div>
+                <div class="flex items-center justify-between text-xs font-sans"><span class="text-slate-500">egress 代数</span><span id="affinity-egress-gen" class="font-mono text-slate-800">—</span></div>
+                <div class="flex items-center justify-between text-xs font-sans"><span class="text-slate-500">亲和 epoch</span><span id="affinity-epoch" class="font-mono text-slate-800">—</span></div>
+                <div class="flex items-center justify-between text-xs font-sans"><span class="text-slate-500">客户端实例代数</span><span id="affinity-client-gen" class="font-mono text-slate-800">—</span></div>
+                <div class="flex items-center justify-between text-xs font-sans"><span class="text-slate-500">隔离 IP 数</span><span id="affinity-quarantine-count" class="font-mono text-slate-800">—</span></div>
+                <div class="flex items-center justify-between text-xs font-sans"><span class="text-slate-500">12h 隔离数</span><span id="affinity-q12" class="font-mono text-slate-800">—</span></div>
+                <div class="flex items-center justify-between text-xs font-sans"><span class="text-slate-500">24h 隔离数</span><span id="affinity-q24" class="font-mono text-slate-800">—</span></div>
+                <div class="flex items-center justify-between text-xs font-sans"><span class="text-slate-500">活动会话数</span><span id="affinity-active-sessions" class="font-mono text-slate-800">—</span></div>
+                <div class="flex items-center justify-between text-xs font-sans"><span class="text-slate-500">恢复引擎</span><span id="affinity-engine-ready" class="font-mono text-slate-800">—</span></div>
+            </div>
+        </div>
+
+        <!-- Session Affinity -->
+        <div class="bg-white border border-slate-200/80 rounded-xl shadow-sm overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-100 bg-slate-50/50 flex items-center gap-3">
+                <h2 class="text-xs font-semibold text-slate-900 uppercase tracking-wider">会话亲和</h2>
+                <span id="session-affinity-badge" class="bg-white text-slate-600 text-[11px] font-mono font-medium px-2 py-0.5 rounded border border-slate-200">—</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-slate-50/60 text-slate-400 font-medium uppercase border-b border-slate-100 text-[10px] tracking-wider">
+                        <tr>
+                            <th class="px-5 py-2.5">会话 ID</th>
+                            <th class="px-5 py-2.5">来源</th>
+                            <th class="px-5 py-2.5">egress 代数</th>
+                            <th class="px-5 py-2.5">亲和 epoch</th>
+                            <th class="px-5 py-2.5">内容代数</th>
+                            <th class="px-5 py-2.5">客户端代数</th>
+                            <th class="px-5 py-2.5">亲和状态</th>
+                            <th class="px-5 py-2.5">内容状态</th>
+                        </tr>
+                    </thead>
+                    <tbody id="session-affinity-body" class="divide-y divide-slate-100 font-mono text-slate-700">
+                        <tr><td colspan="8" class="px-5 py-6 text-center text-slate-400 italic font-sans text-xs">暂无会话</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Model Usage -->
+        <div class="bg-white border border-slate-200/80 rounded-xl shadow-sm overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+                <div><h2 class="text-xs font-semibold text-slate-900 uppercase tracking-wider">模型用量统计</h2></div>
+                <span id="model-count-badge" class="bg-white text-slate-600 text-[11px] font-mono font-medium px-2 py-0.5 rounded border border-slate-200">0 个活跃</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-slate-50/60 text-slate-400 font-medium uppercase border-b border-slate-100 text-[10px] tracking-wider">
+                        <tr><th class="px-5 py-2.5">模型</th><th class="px-5 py-2.5">请求数</th><th class="px-5 py-2.5">输入 Token</th><th class="px-5 py-2.5">输出 Token</th><th class="px-5 py-2.5">总 Token</th><th class="px-5 py-2.5 text-right">节省 USD</th></tr>
+                    </thead>
+                    <tbody id="usage-table-body" class="divide-y divide-slate-100 font-mono text-slate-700">
+                        <tr><td colspan="6" class="px-5 py-6 text-center text-slate-400 italic font-sans text-xs">暂无用量记录，发送请求后自动统计</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="px-5 py-2.5 border-t border-slate-100 bg-slate-50/40 flex items-center justify-between text-xs text-slate-500 font-sans">
+                <span id="model-page-info">第 1 页 / 共 1 页</span>
+                <div class="flex items-center space-x-1">
+                    <button id="model-prev-btn" onclick="changeModelPage(-1)" class="px-2 py-1 border border-slate-200 rounded text-[11px] bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed">上一页</button>
+                    <button id="model-next-btn" onclick="changeModelPage(1)" class="px-2 py-1 border border-slate-200 rounded text-[11px] bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed">下一页</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- IP Rotation Log -->
+        <div class="bg-white border border-slate-200/80 rounded-xl shadow-sm overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
+                <div>
+                    <h2 class="text-xs font-semibold text-slate-900 uppercase tracking-wider">IP 轮换日志</h2>
+                    <p class="text-[10px] text-slate-400 font-sans mt-0.5">记录每次实际发生的出口 IP 切换（手动轮换 / 住宅换 IP / 限流自动切换）</p>
+                </div>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                    <thead class="bg-slate-50/60 text-slate-400 font-medium uppercase border-b border-slate-100 text-[10px] tracking-wider">
+                        <tr><th class="px-5 py-2.5">时间</th><th class="px-5 py-2.5">分配 IP</th><th class="px-5 py-2.5">国家/地区</th><th class="px-5 py-2.5 text-right">原因</th></tr>
+                    </thead>
+                    <tbody id="ip-history-body" class="divide-y divide-slate-100 font-mono text-slate-700">
+                        <tr><td colspan="4" class="px-5 py-6 text-center text-slate-400 italic font-sans text-xs">暂无轮换记录</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="px-5 py-2.5 border-t border-slate-100 bg-slate-50/40 flex items-center justify-between text-xs text-slate-500 font-sans">
+                <span id="ip-page-info">第 1 页 / 共 1 页</span>
+                <div class="flex items-center space-x-1">
+                    <button id="ip-prev-btn" onclick="changeIpPage(-1)" class="px-2 py-1 border border-slate-200 rounded text-[11px] bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed">上一页</button>
+                    <button id="ip-next-btn" onclick="changeIpPage(1)" class="px-2 py-1 border border-slate-200 rounded text-[11px] bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed">下一页</button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        const PAGE_SIZE = 5;
+        let currentModelPage = 1;
+        let currentIpPage = 1;
+        let cachedModelKeys = [];
+        let cachedUsageData = {};
+        let cachedIpHistory = [];
+        let cachedConversations = [];
+        let expandedConvId = null;
+        let cachedStaticNodeMode = false;
+
+        function formatTokens(n) {
+            if (n == null) return '0';
+            if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
+            if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
+            return String(n);
+        }
+
+        function formatTimestamp(ts) {
+            if (!ts) return '—';
+            const d = new Date(ts * 1000);
+            const pad = x => String(x).padStart(2, '0');
+            return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+        }
+
+        function renderWarpQuality(data) {
+            const wq = data.warp_quality || {};
+            const el = document.getElementById('warp-quality');
+            if (!el) return;
+            const total = wq.total_attempts || 0;
+            const ok = wq.successful_rotations || 0;
+            const fail = wq.failed_rotations || 0;
+            const avg = wq.avg_latency_ms != null ? Math.round(wq.avg_latency_ms) + 'ms' : '—';
+            el.innerHTML = '尝试 ' + total + ' · 成功 ' + ok + ' · 失败 ' + fail + ' · 平均延迟 ' + avg;
+        }
+
+        async function toggleStaticMode(enable) {
+            const btns = [document.getElementById('static-mode-on-btn'), document.getElementById('static-mode-off-btn')].filter(Boolean);
+            btns.forEach(b => b.disabled = true);
+            try {
+                const res = await fetch('/api/egress/static', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ enable })
+                });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    alert('切换静态模式失败: ' + (err.detail || res.status));
+                    return;
+                }
+                const data = await res.json();
+                cachedStaticNodeMode = !!data.static_node_mode;
+                const badge = document.getElementById('static-mode-badge');
+                if (badge) {
+                    badge.textContent = cachedStaticNodeMode ? '已启用' : '已关闭';
+                    badge.className = cachedStaticNodeMode
+                        ? 'text-[10px] font-mono font-medium px-2 py-0.5 rounded border border-emerald-300 bg-emerald-50 text-emerald-700'
+                        : 'text-[10px] font-mono font-medium px-2 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-500';
+                }
+                await fetchMetrics();
+            } catch (e) {
+                alert('网络错误，切换静态模式失败。');
+            } finally {
+                btns.forEach(b => b.disabled = false);
+            }
+        }
+
+        async function clearRateLimitCooldown() {
+            if (!confirm('确定清除限流冷却标记？')) return;
+            try {
+                const res = await fetch('/api/rate-limit/clear', { method: 'POST' });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    alert('清除失败: ' + (err.detail || res.status));
+                    return;
+                }
+                await fetchMetrics();
+            } catch (e) {
+                alert('网络错误，清除失败。');
+            }
+        }
+
+        function renderModelTable() {
+            const tableBody = document.getElementById('usage-table-body');
+            const totalPages = Math.max(1, Math.ceil(cachedModelKeys.length / PAGE_SIZE));
+            if (currentModelPage > totalPages) currentModelPage = totalPages;
+            const start = (currentModelPage - 1) * PAGE_SIZE;
+            const pageKeys = cachedModelKeys.slice(start, start + PAGE_SIZE);
+            if (pageKeys.length > 0) {
+                tableBody.innerHTML = pageKeys.map(model => {
+                    const item = cachedUsageData[model];
+                    const cost = item.estimated_cost_usd || 0;
+                    return `<tr class="hover:bg-slate-50/60 transition-colors"><td class="px-5 py-2.5 font-sans font-medium text-slate-900">${model}</td><td class="px-5 py-2.5">${item.requests}</td><td class="px-5 py-2.5 text-slate-400">${item.prompt_tokens.toLocaleString()}</td><td class="px-5 py-2.5 text-slate-400">${item.completion_tokens.toLocaleString()}</td><td class="px-5 py-2.5 font-bold text-slate-900">${item.total_tokens.toLocaleString()}</td><td class="px-5 py-2.5 text-right font-bold text-emerald-600">$${cost.toFixed(4)}</td></tr>`;
+                }).join('');
+            } else {
+                tableBody.innerHTML = '<tr><td colspan="6" class="px-5 py-6 text-center text-slate-400 italic font-sans text-xs">暂无用量记录，发送请求后自动统计</td></tr>';
+            }
+            document.getElementById('model-page-info').innerText = `第 ${currentModelPage} 页 / 共 ${totalPages} 页`;
+            document.getElementById('model-prev-btn').disabled = (currentModelPage <= 1);
+            document.getElementById('model-next-btn').disabled = (currentModelPage >= totalPages);
+        }
+
+        function renderIpTable() {
+            const ipHistoryBody = document.getElementById('ip-history-body');
+            const reversedHistory = cachedIpHistory.slice().reverse();
+            const totalPages = Math.max(1, Math.ceil(reversedHistory.length / PAGE_SIZE));
+            if (currentIpPage > totalPages) currentIpPage = totalPages;
+            const start = (currentIpPage - 1) * PAGE_SIZE;
+            const pageItems = reversedHistory.slice(start, start + PAGE_SIZE);
+            if (pageItems.length > 0) {
+                ipHistoryBody.innerHTML = pageItems.map(h => `<tr class="hover:bg-slate-50/60 transition-colors"><td class="px-5 py-2.5 text-slate-400">${h.timestamp}</td><td class="px-5 py-2.5 font-bold text-slate-900">${h.ip}</td><td class="px-5 py-2.5 font-sans">${h.flag} ${h.country}</td><td class="px-5 py-2.5 text-right text-slate-400 font-sans">${h.reason}</td></tr>`).join('');
+            } else {
+                ipHistoryBody.innerHTML = '<tr><td colspan="4" class="px-5 py-6 text-center text-slate-400 italic font-sans text-xs">暂无轮换记录</td></tr>';
+            }
+            document.getElementById('ip-page-info').innerText = `第 ${currentIpPage} 页 / 共 ${totalPages} 页`;
+            document.getElementById('ip-prev-btn').disabled = (currentIpPage <= 1);
+            document.getElementById('ip-next-btn').disabled = (currentIpPage >= totalPages);
+        }
+
+        function changeModelPage(delta) { currentModelPage += delta; renderModelTable(); }
+        function changeIpPage(delta) { currentIpPage += delta; renderIpTable(); }
+
+        // ── Conversation Sessions ──
+        async function fetchConversations() {
+            try {
+                const res = await fetch('/api/conversations');
+                if (!res.ok) return;
+                const data = await res.json();
+                cachedConversations = data.conversations || [];
+                renderConversationTable();
+            } catch (e) { /* retry on next cycle */ }
+        }
+
+        function renderConversationTable() {
+            const tbody = document.getElementById('conv-table-body');
+            const badge = document.getElementById('conv-count-badge');
+            if (badge) badge.textContent = cachedConversations.length + ' 个会话';
+
+            if (!cachedConversations.length) {
+                tbody.innerHTML = '<tr><td colspan="6" class="px-5 py-6 text-center text-slate-400 italic text-xs">暂无会话记录</td></tr>';
+                return;
+            }
+
+            let html = '';
+            cachedConversations.forEach(c => {
+                const name = (c.name || c.id || '').substring(0, 30) + ((c.name || '').length > 30 ? '...' : '');
+                const firstIp = (c.first_ip || '').substring(0, 12);
+                const ipCount = (c.used_ips || []).length;
+                const totalTokens = (c.total_tokens?.prompt || 0) + (c.total_tokens?.completion || 0);
+                const isActive = c.status === 'active';
+                const isRateLimited = c.status === 'rate_limited';
+                const rowBg = isRateLimited ? 'bg-rose-50/60' : '';
+                const statusDot = isActive
+                    ? '<span class="w-2 h-2 bg-emerald-500 rounded-full inline-block"></span>'
+                    : '<span class="w-2 h-2 bg-rose-500 rounded-full inline-block animate-pulse"></span>';
+                const statusText = isActive ? '活跃' : '受限';
+
+                html += `<tr class="${rowBg} hover:bg-slate-50/60 transition-colors conv-row" data-conv-id="${c.id}">
+                    <td class="px-5 py-2.5">
+                        <div class="text-sm font-medium text-slate-900">${escapeHtml(name)}</div>
+                        <div class="text-[10px] text-slate-400 font-mono mt-0.5" title="${escapeHtml(c.id)}">${escapeHtml(c.id)}</div>
+                    </td>
+                    <td class="px-5 py-2.5 font-mono text-xs text-slate-600">${escapeHtml(firstIp)}</td>
+                    <td class="px-5 py-2.5 text-center"><span class="inline-flex items-center px-2 py-0.5 rounded bg-blue-100 text-blue-700 text-xs font-medium">${ipCount}</span></td>
+                    <td class="px-5 py-2.5 text-right font-mono text-xs">${formatTokens(totalTokens)}</td>
+                    <td class="px-5 py-2.5 text-center"><span class="inline-flex items-center gap-1.5 text-xs font-medium">${statusDot} ${statusText}</span></td>
+                    <td class="px-5 py-2.5 text-right">
+                        <div class="flex items-center justify-end gap-1">
+                            <button onclick="toggleConvDetail('${c.id}')" class="inline-flex items-center px-2 py-0.5 border border-blue-200 rounded text-[10px] font-sans font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 transition-all">详情</button>
+                            <button onclick="deleteConversation('${c.id}')" class="inline-flex items-center px-2 py-0.5 border border-rose-200 rounded text-[10px] font-sans font-medium text-rose-700 bg-rose-50 hover:bg-rose-100 transition-all">删除</button>
+                        </div>
+                    </td>
+                </tr>`;
+
+                // Expandable detail row
+                const ipsHtml = (c.used_ips || []).map((ip, idx) =>
+                    idx === 0 ? `<span class="font-bold">${escapeHtml(ip)}</span>` : escapeHtml(ip)
+                ).join(' <span class="text-slate-300 mx-0.5">&rarr;</span> ');
+
+                const promptT = (c.total_tokens?.prompt || 0).toLocaleString();
+                const compT = (c.total_tokens?.completion || 0).toLocaleString();
+                const totalT = totalTokens.toLocaleString();
+
+                html += `<tr class="conv-detail-row hidden" id="conv-detail-${c.id}">
+                    <td colspan="6" class="px-5 py-0">
+                        <div class="bg-slate-50 border-l-2 border-l-blue-400 pl-4 py-2 my-1 rounded-r text-xs space-y-1">
+                            <div><span class="text-slate-400">完整 ID:</span> <span class="font-mono text-slate-700">${escapeHtml(c.id)}</span></div>
+                            <div><span class="text-slate-400">使用 IP:</span> <span class="font-mono text-slate-700">${ipsHtml || '&mdash;'}</span></div>
+                            <div><span class="text-slate-400">请求数:</span> <span class="font-medium text-slate-700">${c.request_count || 0}</span></div>
+                            <div><span class="text-slate-400">Token 数:</span> <span class="font-mono text-slate-700">输入 ${promptT} &middot; 输出 ${compT} &middot; 总计 ${totalT}</span></div>
+                            <div><span class="text-slate-400">最后更新:</span> <span class="text-slate-700">${formatTimestamp(c.last_seen)}</span></div>
+                        </div>
+                    </td>
+                </tr>`;
+            });
+            tbody.innerHTML = html;
+        }
+
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        }
+
+        function toggleConvDetail(convId) {
+            const row = document.getElementById('conv-detail-' + convId);
+            if (!row) return;
+            if (expandedConvId === convId) {
+                row.classList.add('hidden');
+                expandedConvId = null;
+            } else {
+                // collapse previous
+                if (expandedConvId) {
+                    const prev = document.getElementById('conv-detail-' + expandedConvId);
+                    if (prev) prev.classList.add('hidden');
+                }
+                row.classList.remove('hidden');
+                expandedConvId = convId;
+            }
+        }
+
+        async function deleteConversation(convId) {
+            if (!confirm('确定删除此会话记录？')) return;
+            try {
+                const res = await fetch('/api/conversations/' + encodeURIComponent(convId), { method: 'DELETE' });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    alert('删除失败: ' + (err.detail || res.status));
+                    return;
+                }
+                expandedConvId = null;
+                await fetchConversations();
+            } catch (e) {
+                alert('网络错误，删除失败。');
+            }
+        }
+
+        // ── Forge Strategy ──
+        async function applyForgeStrategy() {
+            const enable = document.getElementById('forge-429-enable').checked;
+            const strategyEl = document.querySelector('input[name="forge-strategy"]:checked');
+            const strategy = strategyEl ? strategyEl.value : 'drop_history';
+            try {
+                const res = await fetch('/api/forge-strategy', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ enable, strategy })
+                });
+                const data = await res.json();
+                alert('策略已应用: ' + data.strategy + ' (启用=' + data.forge_enabled + ')');
+            } catch (e) {
+                alert('网络错误，应用策略失败。');
+            }
+        }
+
+        // Sync forge UI (checkbox + radio) from the backend's current state,
+        // so a page refresh reflects the actually-active strategy instead of
+        // the hardcoded default (drop_history).
+        async function syncForgeUI() {
+            try {
+                const res = await fetch('/api/forge-strategy');
+                if (!res.ok) return;
+                const data = await res.json();
+                const cb = document.getElementById('forge-429-enable');
+                const opts = document.getElementById('forge-strategy-options');
+                if (cb) cb.checked = !!data.forge_enabled;
+                const radio = document.querySelector('input[name="forge-strategy"][value="' + data.strategy + '"]');
+                if (radio) radio.checked = true;
+                if (cb && opts) {
+                    if (cb.checked) {
+                        opts.classList.remove('opacity-50', 'pointer-events-none');
+                    } else {
+                        opts.classList.add('opacity-50', 'pointer-events-none');
+                    }
+                }
+            } catch (e) { /* retry on next cycle */ }
+        }
+
+        // ── Forge checkbox toggle ──
+        document.addEventListener('DOMContentLoaded', function() {
+            const cb = document.getElementById('forge-429-enable');
+            const opts = document.getElementById('forge-strategy-options');
+            if (cb && opts) {
+                cb.addEventListener('change', function() {
+                    if (this.checked) {
+                        opts.classList.remove('opacity-50', 'pointer-events-none');
+                    } else {
+                        opts.classList.add('opacity-50', 'pointer-events-none');
+                    }
+                });
+            }
+            syncForgeUI();
+        });
+
+        function renderAffinity(data) {
+            const aff = data.affinity || {};
+            const badge = document.getElementById('affinity-badge');
+            if (badge) badge.innerText = (aff.recovery_engine_ready ? '引擎就绪' : '引擎未初始化');
+            const set = (id, v) => {
+                const el = document.getElementById(id);
+                if (el) el.innerText = (v === undefined || v === null) ? '—' : String(v);
+            };
+            set('affinity-public-ip', data.verified_public_ip);
+            set('affinity-egress-gen', data.egress_generation);
+            set('affinity-epoch', aff.client_instance_generation !== undefined ? aff.client_instance_generation : '—'); // top-level epoch placeholder
+            set('affinity-client-gen', aff.client_instance_generation);
+            set('affinity-quarantine-count', aff.quarantined_ip_count);
+            set('affinity-active-sessions', (aff.active_sessions || []).length);
+            set('affinity-engine-ready', aff.recovery_engine_ready ? '✅ 就绪' : '❌ 未初始化');
+            const states = aff.direct_quarantine_states || [];
+            const q12 = states.filter(s => s.quarantine_stage === 'QUARANTINED_12H' || s.quarantine_stage === 'PROBING_12H').length;
+            const q24 = states.filter(s => s.quarantine_stage === 'QUARANTINED_24H' || s.quarantine_stage === 'PROBING_24H').length;
+            set('affinity-q12', q12);
+            set('affinity-q24', q24);
+        }
+
+        function renderSessionAffinity() {
+            const body = document.getElementById('session-affinity-body');
+            if (!body) return;
+            fetch('/api/affinity/sessions').then(r => r.json()).then(d => {
+                const sessions = d.sessions || [];
+                const badge = document.getElementById('session-affinity-badge');
+                if (badge) badge.innerText = sessions.length + ' 个会话';
+                if (!sessions.length) {
+                    body.innerHTML = '<tr><td colspan="8" class="px-5 py-6 text-center text-slate-400 italic font-sans text-xs">暂无会话</td></tr>';
+                    return;
+                }
+                body.innerHTML = sessions.map(s => `<tr class="hover:bg-slate-50/60 transition-colors">
+                    <td class="px-5 py-2.5 font-medium text-slate-900 break-all text-[11px]">${s.logical_session_id || '—'}</td>
+                    <td class="px-5 py-2.5 text-slate-600">${s.id_source || '—'}</td>
+                    <td class="px-5 py-2.5 font-mono text-slate-600">${s.egress_generation}</td>
+                    <td class="px-5 py-2.5 font-mono text-slate-600">${s.affinity_epoch}</td>
+                    <td class="px-5 py-2.5 font-mono text-slate-600">${s.content_generation}</td>
+                    <td class="px-5 py-2.5 font-mono text-slate-600">${s.client_instance_generation}</td>
+                    <td class="px-5 py-2.5"><span class="inline-flex items-center px-1.5 py-0.5 rounded ${s.affinity_state === 'TAINTED' ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'} text-[10px] font-sans font-medium">${s.affinity_state || '—'}</span></td>
+                    <td class="px-5 py-2.5"><span class="inline-flex items-center px-1.5 py-0.5 rounded ${s.content_state === 'TAINTED' ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'} text-[10px] font-sans font-medium">${s.content_state || '—'}</span></td>
+                </tr>`).join('');
+            }).catch(() => {});
+        }
+
+        function renderProxyPool(data) {
+            const body = document.getElementById('proxy-pool-body');
+            const pool = data.proxy_pool || {};
+            const health = pool.health || [];
+            const total = health.length;
+            const currentIndex = pool.current_index || 0;
+            const pinnedIndex = data.pinned_index;  // int or null
+            const staticMode = cachedStaticNodeMode;
+            document.getElementById('proxy-pool-badge').innerText = (pool.configured || 0) + ' 个已配置';
+            document.getElementById('proxy-pool-info').innerText = `轮换间隔: ${pool.rotation_interval || '--'}s · 当前索引=${currentIndex}`;
+            if (total > 0) {
+                body.innerHTML = health.map((h, i) => {
+                    const isCurrent = (i === currentIndex);
+                    const isPinned = (pinnedIndex !== null && pinnedIndex !== undefined && i === pinnedIndex);
+                    const isStatic = staticMode && isPinned;
+                    const num = i + 1;
+                    const score = h.score ?? 0;
+                    let scoreBarColor = 'bg-emerald-500';
+                    let scoreTextColor = 'text-emerald-700';
+                    if (score < 30) { scoreBarColor = 'bg-rose-500'; scoreTextColor = 'text-rose-700'; }
+                    else if (score < 70) { scoreBarColor = 'bg-amber-500'; scoreTextColor = 'text-amber-700'; }
+                    const scoreBarWidth = Math.max(4, Math.min(100, score));
+                    const typeBadge = h.source === 'residential'
+                        ? '<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px] font-sans font-medium">住宅</span>'
+                        : '<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-sans font-medium">机场</span>';
+                    const pinnedBadge = isStatic
+                        ? ' <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-700 text-white text-[9px] font-sans font-bold tracking-wide ml-1">🔒 静态</span>'
+                        : isPinned
+                            ? ' <span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-sans font-bold tracking-wide ml-1">已固定</span>'
+                            : '';
+                    const proxyDisplay = (h.url || '').replace(/^socks5:\/\/127\.0\.0\.1:/, ':');
+                    const egressIp = h.egress_ip || '<span class="text-slate-300">&mdash;</span>';
+                    const rowClasses = isStatic
+                        ? 'bg-emerald-50/80 border-l-[3px] border-l-emerald-600'
+                        : isPinned
+                            ? 'bg-emerald-50/60 border-l-2 border-l-emerald-400'
+                            : isCurrent
+                                ? 'bg-emerald-50/40'
+                                : 'hover:bg-slate-50/60';
+                    return `<tr class="${rowClasses} transition-colors">
+                        <td class="px-5 py-2.5 text-slate-400">${num}/${total}${isCurrent ? ' <span class="text-emerald-600 font-bold">&#9654;</span>' : ''}</td>
+                        <td class="px-5 py-2.5 font-medium text-slate-900 break-all text-[11px]">${proxyDisplay}</td>
+                        <td class="px-5 py-2.5">${typeBadge}${pinnedBadge}</td>
+                        <td class="px-5 py-2.5 text-slate-600">${egressIp}</td>
+                        <td class="px-5 py-2.5"><div class="flex items-center space-x-2"><div class="w-16 h-1.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full rounded-full ${scoreBarColor}" style="width:${scoreBarWidth}%"></div></div><span class="text-[11px] ${scoreTextColor} font-medium">${score}</span></div></td>
+                        <td class="px-5 py-2.5 text-right">${isCurrent ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-sans font-medium">使用中</span>' : '<span class="text-slate-300 text-[10px] font-sans">待机</span>'}</td>
+                        <td class="px-5 py-2.5">
+                            <div class="flex items-center gap-1">
+                                <button onclick="switchToNode(${i})" class="switch-node-btn inline-flex items-center px-2 py-0.5 border border-emerald-200 rounded text-[10px] font-sans font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 hover:text-emerald-800 transition-all disabled:opacity-40 disabled:cursor-not-allowed" title="将出口固定到此节点">切换</button>
+                                <button onclick="testSingleNode(${i})" class="test-node-btn inline-flex items-center px-2 py-0.5 border border-slate-200 rounded text-[10px] font-sans font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-700 transition-all disabled:opacity-40 disabled:cursor-not-allowed" title="测试连通性">测试</button>
+                            </div>
+                        </td>
+                    </tr>`;
+                }).join('');
+            } else {
+                body.innerHTML = '<tr><td colspan="7" class="px-5 py-6 text-center text-slate-400 italic font-sans text-xs">未配置代理</td></tr>';
+            }
+        }
+
+        let lastRateLimitTs = 0;
+        async function fetchMetrics() {
+            try {
+                const res = await fetch('/metrics');
+                const data = await res.json();
+                // 429 弹窗：检测到新的限流标记（ts 变化才弹，避免重复）
+                const rl = data.recent_rate_limit;
+                if (rl && rl.ts && rl.ts !== lastRateLimitTs) {
+                    lastRateLimitTs = rl.ts;
+                    const rlIp = rl.current_ip || '未知';
+                    const rlRetry = rl.retry_seconds ? Math.round(rl.retry_seconds) + ' 秒' : 'N/A';
+                    alert('⚠️ 上游限流!\n模型: ' + rl.model + '\n出口IP: ' + rlIp + '\n预计恢复: ' + rlRetry + '\n已自动切换出口IP，冷却后将自动续跑。');
+                }
+                document.getElementById('ip').innerText = data.verified_public_ip || '未连接';
+                if (data.location) {
+                    document.getElementById('location').innerText = (data.location.country || '') + (data.location.city ? ' (' + data.location.city + ')' : '');
+                    if (data.location.flag) document.getElementById('flag').innerText = data.location.flag;
+                }
+                // Residential egress IP (new-conversation openings)
+                const resIpEl = document.getElementById('res-ip');
+                if (resIpEl) {
+                    resIpEl.innerText = data.residential_egress_ip || '—';
+                    const resLoc = data.residential_egress_location || {};
+                    const resLocEl = document.getElementById('res-location');
+                    if (resLocEl) resLocEl.innerText = (resLoc.country || '') + (resLoc.city ? ' (' + resLoc.city + ')' : '');
+                    const resFlagEl = document.getElementById('res-flag');
+                    if (resFlagEl && resLoc.flag) resFlagEl.innerText = resLoc.flag;
+                }
+                cachedIpHistory = data.ip_history || [];
+                renderIpTable();
+                document.getElementById('rotations').innerText = data.total_rotations;
+                document.getElementById('requests').innerText = data.metrics.total_requests;
+                document.getElementById('ratelimits').innerText = data.metrics.rate_limited_requests;
+                const models = data.discovered_models || [];
+                document.getElementById('model-count-badge').innerText = models.length + ' 个模型';
+                cachedUsageData = data.model_usage || {};
+                cachedModelKeys = Object.keys(cachedUsageData);
+                let grandTotalUsd = 0;
+                cachedModelKeys.forEach(m => { grandTotalUsd += (cachedUsageData[m].estimated_cost_usd || 0); });
+                document.getElementById('total-saved').innerText = '$' + grandTotalUsd.toFixed(4);
+                renderModelTable();
+                renderWarpQuality(data);
+                renderProxyPool(data);
+                renderAffinity(data);
+                renderSessionAffinity();
+                updateEgressModeUI(data.egress_mode);
+                // 静态模式徽章同步
+                cachedStaticNodeMode = !!data.static_node_mode;
+                const smBadge = document.getElementById('static-mode-badge');
+                if (smBadge) {
+                    smBadge.textContent = cachedStaticNodeMode ? '已启用' : '已关闭';
+                    smBadge.className = cachedStaticNodeMode
+                        ? 'text-[10px] font-mono font-medium px-2 py-0.5 rounded border border-emerald-300 bg-emerald-50 text-emerald-700'
+                        : 'text-[10px] font-mono font-medium px-2 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-500';
+                }
+                const egressStatus = document.getElementById('egress-status');
+                if (egressStatus) {
+                    const modeNames = { auto: '自动', xray: '仅机场', residential: '住宅代理' };
+                    let statusText = '模式: ' + (modeNames[data.egress_mode] || data.egress_mode || '自动') + ' · ' + (data.proxy_rotation_count || 0) + ' 次轮换';
+                    if (data.pinned_index !== null && data.pinned_index !== undefined) {
+                        statusText += ' · <span class="text-emerald-600 font-medium">已固定: 节点 ' + (data.pinned_index + 1) + '</span>';
+                    }
+                    egressStatus.innerHTML = statusText;
+                }
+                // 限流冷却状态同步
+                const rlStatusOn = document.getElementById('rl-status-on');
+                const rlStatusOff = document.getElementById('rl-status-off');
+                const rlDetail = document.getElementById('rl-detail');
+                const rlClearBtn = document.getElementById('rl-clear-btn');
+                const rlReason = document.getElementById('rl-reason');
+                const rlCountdown = document.getElementById('rl-countdown');
+                const rlActive = rl && rl.active;
+                if (rlStatusOn && rlStatusOff) {
+                    rlStatusOn.classList.toggle('hidden', !rlActive);
+                    rlStatusOff.classList.toggle('hidden', rlActive);
+                }
+                if (rlDetail) rlDetail.classList.toggle('hidden', !rlActive);
+                if (rlClearBtn) rlClearBtn.disabled = !rlActive;
+                if (rlActive && rlReason && rlCountdown) {
+                    const typeNames = { quota: '额度耗尽（quota）', rate_limit: '限流（rate_limit）', upstream_rate_limit: '上游限流' };
+                    rlReason.textContent = typeNames[rl.type] || rl.type || '未知';
+                    const remaining = Math.max(0, Math.round(rl.remaining_seconds || 0));
+                    const h = Math.floor(remaining / 3600), m = Math.floor((remaining % 3600) / 60), s = remaining % 60;
+                    rlCountdown.textContent = h + 'h ' + m + 'm ' + s + 's';
+                }
+                fetchConversations();
+            } catch (e) { /* dashboard will retry */ }
+        }
+
+        async function rotateNow() {
+            const btn = document.getElementById('rotate-btn');
+            const originalText = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<svg class="animate-spin -ml-1 mr-1.5 h-3.5 w-3.5 text-white inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> 轮换中...';
+            try {
+                const res = await fetch('/api/rotate', { method: 'POST' });
+                if (!res.ok) {
+                    let detail = 'HTTP ' + res.status;
+                    try { const err = await res.json(); detail = err.detail || err.error?.message || detail; } catch (e) {}
+                    alert('IP 轮换失败: ' + detail);
+                    btn.disabled = false;
+                    btn.innerHTML = originalText;
+                    return;
+                }
+                let attempts = 0;
+                const pollInterval = setInterval(async () => {
+                    attempts++;
+                    await fetchMetrics();
+                    if (attempts >= 6) {
+                        clearInterval(pollInterval);
+                        btn.disabled = false;
+                        btn.innerHTML = originalText;
+                    }
+                }, 1000);
+            } catch (e) {
+                btn.disabled = false;
+                btn.innerHTML = originalText;
+            }
+        }
+
+        // ── Egress Mode UI ──
+        function updateEgressModeUI(mode) {
+            document.querySelectorAll('.egress-btn').forEach(btn => {
+                if (btn.dataset.mode === mode) {
+                    btn.className = 'egress-btn px-2.5 py-1 text-[11px] font-medium rounded transition-all bg-slate-900 text-white shadow-sm';
+                } else {
+                    btn.className = 'egress-btn px-2.5 py-1 text-[11px] font-medium rounded transition-all text-slate-500 hover:text-slate-700';
+                }
+            });
+        }
+
+        async function setEgressMode(mode) {
+            const btns = document.querySelectorAll('.egress-btn');
+            btns.forEach(b => b.disabled = true);
+            try {
+                const res = await fetch('/api/egress', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ mode })
+                });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    alert('设置出口模式失败: ' + (err.detail || res.status));
+                    return;
+                }
+                const result = await res.json();
+                updateEgressModeUI(result.mode);
+                await fetchMetrics();
+            } catch (e) {
+                alert('设置出口模式时网络错误。');
+            } finally {
+                btns.forEach(b => b.disabled = false);
+            }
+        }
+
+        // ── Residential rotate (get a fresh residential IP) ──
+        async function residentialRotate() {
+            const btn = document.getElementById('res-rotate-btn');
+            const resultEl = document.getElementById('res-rotate-result');
+            if (!btn) return;
+            const originalText = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<svg class="animate-spin -ml-1 mr-1.5 h-3.5 w-3.5 text-white inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> 换 IP 中...';
+            if (resultEl) resultEl.innerHTML = '<span class="text-slate-400">正在通过住宅代理获取新 IP…</span>';
+            try {
+                const res = await fetch('/api/residential/rotate', { method: 'POST' });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    if (resultEl) resultEl.innerHTML = '<span class="text-rose-500">失败: ' + (data.detail || res.status) + '</span>';
+                    return;
+                }
+                if (resultEl) {
+                    resultEl.innerHTML = '<span class="text-emerald-600 font-medium">新住宅 IP: ' + (data.verified_ip || '?') + '</span>' +
+                        (data.country ? ' <span class="text-slate-400">' + (data.flag || '') + ' ' + data.country + '</span>' : '');
+                }
+                await fetchMetrics();
+            } catch (e) {
+                if (resultEl) resultEl.innerHTML = '<span class="text-rose-500">网络错误，换 IP 失败</span>';
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = originalText;
+            }
+        }
+
+        // ── Next Node (advance egress) ──
+        async function advanceNode() {
+            const advanceSpinner = '<svg class="animate-spin -ml-1 mr-1 h-3.5 w-3.5 text-slate-600 inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>';
+            const btns = [document.getElementById('next-node-btn'), document.getElementById('advance-node-btn')].filter(Boolean);
+            const originals = btns.map(b => b.innerHTML);
+            btns.forEach(b => { b.disabled = true; b.innerHTML = advanceSpinner + ' 切换中...'; });
+            try {
+                const res = await fetch('/api/egress/advance', { method: 'POST' });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    alert('切换失败: ' + (err.detail || res.status));
+                    return;
+                }
+                const advData = await res.json().catch(() => ({}));
+                if (advData.verified_ip) {
+                    const resultEl = document.getElementById('res-rotate-result');
+                    if (resultEl) resultEl.innerHTML = '<span class="text-slate-500">下一节点出口 IP: ' + advData.verified_ip + '</span>';
+                }
+                await fetchMetrics();
+            } catch (e) { /* network error */ }
+            finally {
+                btns.forEach((b, i) => { b.disabled = false; b.innerHTML = originals[i]; });
+            }
+        }
+
+        // ── Switch to specific node (pin egress) ──
+        async function switchToNode(index) {
+            const btns = document.querySelectorAll('.switch-node-btn');
+            const btn = btns[index];
+            if (!btn) return;
+            const originalText = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<svg class="animate-spin h-2.5 w-2.5 text-emerald-600 inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>';
+            try {
+                const res = await fetch('/api/egress/select', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ index })
+                });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    alert('切换失败: ' + (err.detail || res.status));
+                    return;
+                }
+                await fetchMetrics();
+            } catch (e) {
+                alert('切换节点时网络错误。');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = originalText;
+            }
+        }
+
+        // ── Test All Proxies ──
+        async function testAllProxies() {
+            const btn = document.getElementById('test-all-btn');
+            const originalText = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<svg class="animate-spin -ml-0.5 mr-1 h-3 w-3 text-slate-600 inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> 测试中...';
+            document.querySelectorAll('.test-node-btn, .switch-node-btn').forEach(b => b.disabled = true);
+            const resultsBody = document.getElementById('test-results-body');
+            resultsBody.innerHTML = '<span class="text-slate-400">正在测试所有节点连通性&hellip;</span>';
+            try {
+                const res = await fetch('/api/proxy/test', { method: 'POST' });
+                const data = await res.json();
+                renderTestResults(data.results || []);
+                await fetchMetrics();
+            } catch (e) {
+                resultsBody.innerHTML = '<span class="text-rose-500 font-sans">测试请求失败</span>';
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = originalText;
+                document.querySelectorAll('.test-node-btn, .switch-node-btn').forEach(b => b.disabled = false);
+            }
+        }
+
+        // ── Re-probe ──
+        async function reProbeProxies() {
+            const btn = document.getElementById('re-probe-btn');
+            const originalText = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<svg class="animate-spin -ml-0.5 mr-1 h-3 w-3 text-slate-600 inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> 测分中...';
+            const resultsBody = document.getElementById('test-results-body');
+            resultsBody.innerHTML = '<span class="text-slate-400">正在重新探测所有节点健康分数&hellip;</span>';
+            try {
+                const res = await fetch('/api/proxy/probe', { method: 'POST' });
+                const data = await res.json();
+                await fetchMetrics();
+                resultsBody.innerHTML = '<span class="text-emerald-600 font-sans font-medium">重新测分完成，分数已更新</span>';
+            } catch (e) {
+                resultsBody.innerHTML = '<span class="text-rose-500 font-sans">测分请求失败</span>';
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = originalText;
+            }
+        }
+
+        // ── Single Node Test ──
+        async function testSingleNode(index) {
+            const btns = document.querySelectorAll('.test-node-btn');
+            const btn = btns[index];
+            if (!btn) return;
+            const originalText = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<svg class="animate-spin h-2.5 w-2.5 text-slate-600 inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>';
+            try {
+                const res = await fetch('/api/proxy/test', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ index })
+                });
+                const data = await res.json();
+                renderTestResults(data.results || []);
+            } catch (e) { /* silent */ }
+            finally {
+                btn.disabled = false;
+                btn.innerHTML = originalText;
+            }
+        }
+
+        // ── Render Test Results ──
+        function renderTestResults(results) {
+            const resultsBody = document.getElementById('test-results-body');
+            if (!results.length) {
+                resultsBody.innerHTML = '<span class="text-slate-400 italic">无结果返回</span>';
+                return;
+            }
+            const okCount = results.filter(r => r.ok).length;
+            const failCount = results.length - okCount;
+            let html = '<div class="flex items-center space-x-3 mb-2">' +
+                '<span class="text-emerald-600 font-sans font-medium text-[11px]">' + okCount + ' 个通过</span>' +
+                (failCount > 0 ? '<span class="text-rose-500 font-sans font-medium text-[11px]">' + failCount + ' 个失败</span>' : '') +
+                '</div>' +
+                '<div class="max-h-48 overflow-y-auto rounded border border-slate-200">' +
+                '<table class="w-full text-left text-[11px]">' +
+                '<thead class="bg-slate-50 text-slate-400 font-medium uppercase text-[10px] tracking-wider sticky top-0">' +
+                '<tr><th class="px-3 py-1.5">代理</th><th class="px-3 py-1.5">IP</th><th class="px-3 py-1.5">延迟</th><th class="px-3 py-1.5">结果</th></tr>' +
+                '</thead><tbody class="divide-y divide-slate-100 font-mono">';
+            results.forEach(r => {
+                const proxyShort = (r.url || '').replace(/^socks5:\/\/127\.0\.0\.1:/, ':');
+                const statusTag = r.ok
+                    ? '<span class="text-emerald-600 font-sans font-medium">正常</span>'
+                    : '<span class="text-rose-500 font-sans font-medium">失败</span>';
+                const latency = r.latency_ms != null ? r.latency_ms + 'ms' : '—';
+                const ip = r.ip || '—';
+                const errTitle = r.error ? ' title="' + r.error.replace(/"/g, '&quot;') + '"' : '';
+                html += '<tr class="hover:bg-slate-50/60">' +
+                    '<td class="px-3 py-1.5 text-slate-700">' + proxyShort + '</td>' +
+                    '<td class="px-3 py-1.5">' + ip + '</td>' +
+                    '<td class="px-3 py-1.5">' + latency + '</td>' +
+                    '<td class="px-3 py-1.5">' + statusTag + (r.error ? ' <span class="text-slate-400 font-sans cursor-help"' + errTitle + '>&#9888;</span>' : '') + '</td>' +
+                    '</tr>';
+            });
+            html += '</tbody></table></div>';
+            resultsBody.innerHTML = html;
+        }
+
+        setInterval(fetchMetrics, 3000);
+        fetchMetrics();
+    </script>
+</body>
+</html>
